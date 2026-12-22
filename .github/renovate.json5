@@ -11,6 +11,11 @@
   platformAutomerge: false,
   packageRules: [
     {
+      description: "Runtime base image ships in the published image, so its update must release",
+      matchPackageNames: ["gcr.io/distroless/static-debian12"],
+      semanticCommitType: "fix",
+    },
+    {
       matchUpdateTypes: ["minor", "patch", "pin", "digest", "pinDigest"],
       addLabels: ["automerge"],
     },

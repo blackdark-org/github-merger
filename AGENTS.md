@@ -15,7 +15,7 @@ CI uses one required `check` gate plus actionlint and strict Renovate validation
 Follows https://github.com/BlackDark/agent-presets/blob/main/stack/core.md.
 
 Deviations:
-- GoReleaser and the existing signed image release remain unchanged.
+- `release-please.yml` calls the GoReleaser and signed image release.
 - Renovate does not platform-automerge here: this service is the merge driver and acts on the `automerge` label instead.
 
 ## Git
@@ -23,6 +23,8 @@ Deviations:
 - Conventional Commits, one topic per PR.
 - Squash unless commits need separate review.
 - Force-push only with `--force-with-lease` on own branches.
+- Releases come from release-please: merging its release PR tags and publishes. Close and reopen that PR to start CI.
+- Users get the binaries and the signed image. `refactor`, `docs`, `ci`, `test` and `chore` do not release.
 
 ## Boundaries
 
