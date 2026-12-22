@@ -1,83 +1,57 @@
+<div align="center">
+
 # github-merger
 
-Polls GitHub for open pull requests and merges the ones that are ready. It uses a GitHub App installation token and the pull request merge API.
+**Auto-merge labeled GitHub pull requests in private repositories once their checks pass.**<br>
+A small self-hosted GitHub App poller, for repositories without GitHub's own auto-merge.
 
-A pull request merges only when it has every required label, none of the blocked labels, is not a draft, comes from the same repository, and `mergeable` is true. Every suite in progress, or queued with runs, must be completed. After a draft becomes ready, the highest-id run of each check name must come from a suite created since; draft history without a visible ready event blocks. The newest suite must be `settle` old and those runs `success` or `skipped`. With no check runs, it merges only if `merge_without_checks_after` is set and both the newest suite and readiness are that old. A `squash` label selects squash; otherwise `default_merge_method` (`merge` by default).
+[![CI](https://github.com/blackdark-org/github-merger/actions/workflows/ci.yml/badge.svg)](https://github.com/blackdark-org/github-merger/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/blackdark-org/github-merger)](https://github.com/blackdark-org/github-merger/releases/latest)
+[![License](https://img.shields.io/github/license/blackdark-org/github-merger)](LICENSE)
 
-## GitHub App
+[Install](docs/install.md) · [Configuration](docs/configuration.md) · [Contributing](CONTRIBUTING.md)
 
-Create the app on the account that owns the repositories. Leave the webhook disabled. For a fixed `repos` list, install it on those repositories. For `org`, install it on all repositories in that account. One installation covers one account, so run one process per account.
+</div>
 
-Repository permissions:
+## Why
 
-- Contents: Read and write. Write is required. `PUT /pulls/{n}/merge` is granted by Contents, not by Pull requests.
-- Pull requests: Read. The poller only lists and loads pull requests.
-- Checks: Read
-- Commit statuses: Read
-- Metadata: Read. GitHub adds this to every app.
+GitHub does not offer auto-merge on private repositories of free plans, so green dependency pull requests wait for someone to click.
 
-No other permissions. No webhook. Pull requests write, Actions, and Administration are unused.
+- **Label driven**: only pull requests with every required label and no blocked label merge.
+- **Waits for checks**: every suite must be finished, and check runs successful or skipped.
+- **Few permissions**: no webhook, no Administration, Actions or pull request write access.
+- **Whole account or a list**: watch named repositories, or every repository the app can access.
 
-Put the private key outside the git checkout.
+## Install
 
-## Configuration
-
-Copy `config.example.yaml`. `repos` entries are `owner/name`. `org` is an account name: at startup the service watches every repository the installation can access in that account, skips archived repositories, and combines the result with `repos` without duplicates. An explicitly named archived repo stays watched, so a merge into it fails each tick. Set at least one of `org` and `repos`. Discovery runs only at startup, so restart after adding a repository. Every watched repository costs one list call per interval.
-
-Open pull requests without the required labels, with a blocked label, or in draft are skipped from the list response, so they cost no further API calls. Unlabeled skips log at debug. Failed reads are retried twice (after 1s and 2s) on 5xx, 429, or network errors. A merge call is never retried.
-
-Environment:
-
-- `GITHUB_MERGER_CONFIG`: path to the YAML file
-- `GITHUB_APP_ID`
-- `GITHUB_APP_INSTALLATION_ID`
-- `GITHUB_APP_PRIVATE_KEY`: path to the PEM file
-
-The app id and installation id are not secrets. The PEM is.
-
-## Run
+[Create a GitHub App and install it](docs/install.md#github-app), copy `config.example.yaml` to `config.yaml`, then run the image:
 
 ```sh
-mise exec -- go run ./cmd/github-merger
+docker run -d --name github-merger --restart unless-stopped --read-only \
+  -e GITHUB_APP_ID=123456 -e GITHUB_APP_INSTALLATION_ID=12345678 \
+  -e GITHUB_APP_PRIVATE_KEY=/secrets/app.pem -e GITHUB_MERGER_CONFIG=/config/config.yaml \
+  -v "$PWD/app.pem:/secrets/app.pem:ro" -v "$PWD/config.yaml:/config/config.yaml:ro" \
+  ghcr.io/blackdark-org/github-merger:0.1
 ```
 
-`github-merger.service` is a systemd unit for the same process. Install the binary at `/usr/local/bin/github-merger` and point the unit at the config and PEM.
+The files must be readable by UID 65532. Compose, systemd and permissions: [docs/install.md](docs/install.md).
 
-## Docker
+## Features
 
-The image is `ghcr.io/blackdark-org/github-merger`. Use `0.1.3` for this release, or `0.1` to follow the 0.1 line. The process runs as UID 65532 and does not write to disk, so the mounted PEM and config must be readable by that user.
+### Merge rules
 
-```sh
-chown 65532:65532 app.pem config.yaml
-chmod 400 app.pem
-```
+- **Draft aware**: after a draft becomes ready, only checks started since then count.
+- **Settle time**: the newest check suite must be a set age before merging.
+- **Squash by label**: a `squash` label squashes; otherwise your default merge method applies.
+- **Same repository only**: pull requests from forks never merge.
 
-```sh
-docker run -d --name github-merger --restart unless-stopped \
-  --read-only \
-  -e GITHUB_APP_ID=123456 \
-  -e GITHUB_APP_INSTALLATION_ID=12345678 \
-  -e GITHUB_APP_PRIVATE_KEY=/secrets/app.pem \
-  -e GITHUB_MERGER_CONFIG=/config/config.yaml \
-  -v "$PWD/app.pem:/secrets/app.pem:ro" \
-  -v "$PWD/config.yaml:/config/config.yaml:ro" \
-  ghcr.io/blackdark-org/github-merger:0.1.3
-```
+## More
 
-```yaml
-services:
-  github-merger:
-    image: ghcr.io/blackdark-org/github-merger:0.1.3
-    restart: unless-stopped
-    read_only: true
-    environment:
-      GITHUB_APP_ID: "123456"
-      GITHUB_APP_INSTALLATION_ID: "12345678"
-      GITHUB_APP_PRIVATE_KEY: /secrets/app.pem
-      GITHUB_MERGER_CONFIG: /config/config.yaml
-    volumes:
-      - ./app.pem:/secrets/app.pem:ro
-      - ./config.yaml:/config/config.yaml:ro
-```
+- [Configuration](docs/configuration.md): every setting and the exact merge rules.
+- [Contributing](CONTRIBUTING.md): dev setup and `mise run check`. Issues and PRs are welcome.
 
-`config.yaml` is `config.example.yaml` with your `owner/name` repos or `org`. The container logs `start` and then skips or merges each open pull request. It exits immediately if `GITHUB_MERGER_CONFIG` is unset.
+---
+
+<p align="center">
+<a href="https://github.com/blackdark-org/github-merger/issues/new">Report a bug</a> · License: <a href="LICENSE">MIT</a>
+</p>
