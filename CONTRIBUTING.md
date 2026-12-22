@@ -8,3 +8,7 @@ mise run zizmor  # after changing workflows
 ```
 
 After changing the container or startup configuration, build the Docker image.
+
+## Releasing
+
+release-please keeps a release PR (close and reopen it to start CI). Merging it tags `vX.Y.Z`, attaches the GoReleaser archives and pushes the signed image. The signature's certificate identity is `release.yml@refs/heads/main`.
