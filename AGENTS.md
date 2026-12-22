@@ -15,7 +15,7 @@ CI uses one required `check` gate plus actionlint and strict Renovate validation
 Follows https://github.com/BlackDark/agent-presets/blob/main/stack/core.md.
 
 Deviations:
-- GoReleaser and the existing signed image release remain unchanged.
+- GoReleaser builds the binary; `release.yml` signs the image with cosign.
 - Renovate does not platform-automerge here: this service is the merge driver and acts on the `automerge` label instead.
 
 ## Git
