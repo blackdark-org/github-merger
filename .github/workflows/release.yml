@@ -58,9 +58,13 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
+      - id: rev
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
       - id: meta
         uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
         with:
+          labels: org.opencontainers.image.revision=${{ steps.rev.outputs.sha }}
           images: ghcr.io/blackdark-org/github-merger
           tags: |
             type=semver,pattern={{version}},value=${{ inputs.tag }}
