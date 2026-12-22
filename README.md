@@ -18,13 +18,13 @@ A small self-hosted GitHub App poller, for repositories without GitHub's own aut
 GitHub does not offer auto-merge on private repositories of free plans, so green dependency pull requests wait for someone to click.
 
 - **Label driven**: only pull requests with every required label and no blocked label merge.
-- **Waits for checks**: every suite must be finished, and check runs successful or skipped.
+- **Waits for checks**: queued suites without runs are ignored; the latest run of each check must be successful or skipped.
 - **Few permissions**: no webhook, no Administration, Actions or pull request write access.
 - **Whole account or a list**: watch named repositories, or every repository the app can access.
 
 ## Install
 
-[Create a GitHub App and install it](docs/install.md#github-app), copy `config.example.yaml` to `config.yaml`, then run the image:
+[Create a GitHub App and install it](docs/install.md#github-app), copy `config.example.yaml` to `config.yaml`, replace `owner/name` with your repositories (or set `org` and remove `repos`), then run the image:
 
 ```sh
 docker run -d --name github-merger --restart unless-stopped --read-only \
