@@ -340,12 +340,11 @@ func (p pullPayload) toSnapshot() decide.Snapshot {
 }
 
 type runPayload struct {
-	ID          int64      `json:"id"`
-	Name        string     `json:"name"`
-	Status      string     `json:"status"`
-	Conclusion  *string    `json:"conclusion"`
-	CompletedAt *time.Time `json:"completed_at"`
-	CheckSuite  struct {
+	ID         int64   `json:"id"`
+	Name       string  `json:"name"`
+	Status     string  `json:"status"`
+	Conclusion *string `json:"conclusion"`
+	CheckSuite struct {
 		ID int64 `json:"id"`
 	} `json:"check_suite"`
 }
@@ -354,9 +353,6 @@ func (r runPayload) toRun() decide.CheckRun {
 	run := decide.CheckRun{ID: r.ID, SuiteID: r.CheckSuite.ID, Name: r.Name, Status: r.Status}
 	if r.Conclusion != nil {
 		run.Conclusion = *r.Conclusion
-	}
-	if r.CompletedAt != nil {
-		run.CompletedAt = *r.CompletedAt
 	}
 	return run
 }

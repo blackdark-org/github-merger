@@ -25,12 +25,11 @@ type PullRequest struct {
 }
 
 type CheckRun struct {
-	ID          int64
-	SuiteID     int64
-	Name        string
-	Status      string
-	Conclusion  string
-	CompletedAt time.Time
+	ID         int64
+	SuiteID    int64
+	Name       string
+	Status     string
+	Conclusion string
 }
 
 type CheckSuite struct {
