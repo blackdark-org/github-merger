@@ -61,12 +61,6 @@ func TestDecide(t *testing.T) {
 			reason: "ready",
 		},
 		{
-			name:   "no squash label",
-			merge:  true,
-			method: MethodMerge,
-			reason: "ready",
-		},
-		{
 			name: "mergeable false",
 			mutate: func(_ *Config, snap *Snapshot) {
 				f := false
@@ -361,12 +355,6 @@ func TestDecide(t *testing.T) {
 			mutate: func(_ *Config, snap *Snapshot) {
 				snap.Runs[0].Conclusion = "skipped"
 			},
-			merge:  true,
-			method: MethodMerge,
-			reason: "ready",
-		},
-		{
-			name:   "combined status absent",
 			merge:  true,
 			method: MethodMerge,
 			reason: "ready",

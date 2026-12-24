@@ -8,15 +8,14 @@ import (
 	"testing"
 )
 
-func githubTestKey(t *testing.T) (*rsa.PrivateKey, []byte) {
+func githubTestKey(t *testing.T) []byte {
 	t.Helper()
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
 	if err != nil {
 		t.Fatal(err)
 	}
-	raw := pem.EncodeToMemory(&pem.Block{
+	return pem.EncodeToMemory(&pem.Block{
 		Type:  "RSA PRIVATE KEY",
 		Bytes: x509.MarshalPKCS1PrivateKey(key),
 	})
-	return key, raw
 }
