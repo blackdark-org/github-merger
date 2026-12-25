@@ -492,7 +492,7 @@ func snapshotServer(t *testing.T, override map[string]http.HandlerFunc) *Client 
 	}))
 	t.Cleanup(srv.Close)
 	c := newClient(t, srv.URL, pemBytes)
-	c.retryWait = nil
+	c.retryWait = []time.Duration{time.Millisecond}
 	return c
 }
 
@@ -516,9 +516,13 @@ func TestSnapshotRejectsAnEmptyResponse(t *testing.T) {
 		"/repos/acme/app/commits/abc/status",
 	} {
 		t.Run(path, func(t *testing.T) {
-			c := snapshotServer(t, map[string]http.HandlerFunc{path: func(http.ResponseWriter, *http.Request) {}})
+			requests := 0
+			c := snapshotServer(t, map[string]http.HandlerFunc{path: func(http.ResponseWriter, *http.Request) { requests++ }})
 			if snap, err := c.Snapshot(t.Context(), "acme", "app", 1); err == nil {
 				t.Fatalf("snapshot = %+v, want an error", snap)
+			}
+			if want := len(c.retryWait) + 1; requests != want {
+				t.Fatalf("requests = %d, want %d", requests, want)
 			}
 		})
 	}
