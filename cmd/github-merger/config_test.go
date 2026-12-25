@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -123,5 +124,21 @@ func TestLoadConfigRequiresReposOrOrg(t *testing.T) {
 	}
 	if _, err := loadConfig(path); err == nil {
 		t.Fatal("expected error")
+	}
+}
+
+func TestLoadConfigRejectsUnknownKey(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.yaml")
+	if err := os.WriteFile(path, []byte("repos:\n  - acme/app\nlabels:\n  blocked: [wip]\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := loadConfig(path); err == nil || !strings.Contains(err.Error(), "blocked") {
+		t.Fatalf("err = %v, want the unknown key named", err)
+	}
+}
+
+func TestLoadConfigExample(t *testing.T) {
+	if _, err := loadConfig("../../config.example.yaml"); err != nil {
+		t.Fatal(err)
 	}
 }

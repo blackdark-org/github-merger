@@ -380,6 +380,102 @@ func TestDecide(t *testing.T) {
 			reason: "status",
 		},
 		{
+			name: "failure is not hidden by same name in another suite",
+			mutate: func(_ *Config, snap *Snapshot) {
+				snap.Runs[0].Conclusion = "failure"
+				addSuite(snap, CheckSuite{ID: 9, CreatedAt: now.Add(-2 * time.Minute)}, "lint", "success")
+			},
+			reason: "checks-failed",
+		},
+		{
+			name: "failure rerun in its own suite passes",
+			mutate: func(_ *Config, snap *Snapshot) {
+				snap.Runs[0].Conclusion = "failure"
+				snap.Runs = append(snap.Runs, CheckRun{ID: 3, SuiteID: 1, Name: "lint", Status: "completed", Conclusion: "success"})
+				addSuite(snap, CheckSuite{ID: 9, CreatedAt: now.Add(-2 * time.Minute)}, "lint", "success")
+			},
+			merge:  true,
+			method: MethodMerge,
+			reason: "ready",
+		},
+		{
+			name: "cancelled run is superseded by another suite",
+			mutate: func(_ *Config, snap *Snapshot) {
+				snap.Runs[0].Conclusion = "cancelled"
+				addSuite(snap, CheckSuite{ID: 9, CreatedAt: now.Add(-2 * time.Minute)}, "lint", "success")
+			},
+			merge:  true,
+			method: MethodMerge,
+			reason: "ready",
+		},
+		{
+			name: "draft failure is superseded after ready",
+			mutate: func(_ *Config, snap *Snapshot) {
+				snap.Runs[0].Conclusion = "failure"
+				snap.Suites[0].CreatedAt = now.Add(-10 * time.Minute)
+				snap.ReadyAt = now.Add(-5 * time.Minute)
+				addSuite(snap, CheckSuite{ID: 9, CreatedAt: now.Add(-4 * time.Minute)}, "lint", "success")
+			},
+			merge:  true,
+			method: MethodMerge,
+			reason: "ready",
+		},
+		{
+			name: "suite that failed to start",
+			mutate: func(_ *Config, snap *Snapshot) {
+				snap.Suites = append(snap.Suites, CheckSuite{ID: 9, Status: "completed", Conclusion: "startup_failure", CreatedAt: now.Add(-2 * time.Minute)})
+			},
+			reason: "suite-failed",
+		},
+		{
+			name: "draft suite that failed to start still blocks after ready",
+			mutate: func(_ *Config, snap *Snapshot) {
+				snap.ReadyAt = now.Add(-5 * time.Minute)
+				snap.Suites[0].CreatedAt = now.Add(-4 * time.Minute)
+				snap.Suites = append(snap.Suites, CheckSuite{ID: 9, Status: "completed", Conclusion: "startup_failure", CreatedAt: now.Add(-10 * time.Minute)})
+			},
+			reason: "suite-failed",
+		},
+		{
+			name: "suite that failed without runs",
+			mutate: func(_ *Config, snap *Snapshot) {
+				snap.Suites = append(snap.Suites, CheckSuite{ID: 9, Status: "completed", Conclusion: "failure", CreatedAt: now.Add(-2 * time.Minute)})
+			},
+			reason: "suite-failed",
+		},
+		{
+			name: "suite awaiting approval",
+			mutate: func(_ *Config, snap *Snapshot) {
+				snap.Suites = append(snap.Suites, CheckSuite{ID: 9, Status: "completed", Conclusion: "action_required", CreatedAt: now.Add(-2 * time.Minute)})
+			},
+			reason: "suite-failed",
+		},
+		{
+			name: "no-checks delay keeps failed suite blocking",
+			mutate: func(cfg *Config, snap *Snapshot) {
+				cfg.NoChecksAfter = time.Minute
+				snap.Suites[0].Conclusion = "startup_failure"
+				snap.Runs = nil
+			},
+			reason: "suite-failed",
+		},
+		{
+			name: "cancelled suite without runs is ignored",
+			mutate: func(_ *Config, snap *Snapshot) {
+				snap.Suites = append(snap.Suites, CheckSuite{ID: 9, Status: "completed", Conclusion: "cancelled", CreatedAt: now.Add(-2 * time.Minute)})
+			},
+			merge:  true,
+			method: MethodMerge,
+			reason: "ready",
+		},
+		{
+			name: "blocked label in another case",
+			mutate: func(_ *Config, snap *Snapshot) {
+				snap.Labels = []string{"automerge", "WIP"}
+			},
+			reason: "blocked-label",
+		},
+		{
 			name:   "happy path",
 			merge:  true,
 			method: MethodMerge,
@@ -412,6 +508,7 @@ func TestCandidate(t *testing.T) {
 		{name: "labeled", pr: PullRequest{Labels: []string{"automerge"}}, want: ""},
 		{name: "unlabeled draft", pr: PullRequest{Draft: true}, want: "missing-label"},
 		{name: "blocked", pr: PullRequest{Labels: []string{"automerge", "wip"}}, want: "blocked-label"},
+		{name: "blocked in another case", pr: PullRequest{Labels: []string{"automerge", "WIP"}}, want: "blocked-label"},
 		{name: "draft", pr: PullRequest{Draft: true, Labels: []string{"automerge"}}, want: "draft"},
 	}
 	for _, tt := range tests {
@@ -431,6 +528,15 @@ func readyConfig() Config {
 		Block:              []string{"wip"},
 		SquashLabel:        "squash",
 	}
+}
+
+func addSuite(snap *Snapshot, suite CheckSuite, name, conclusion string) {
+	suite.Status = "completed"
+	suite.Conclusion = conclusion
+	snap.Suites = append(snap.Suites, suite)
+	snap.Runs = append(snap.Runs, CheckRun{
+		ID: suite.ID + 1, SuiteID: suite.ID, Name: name, Status: "completed", Conclusion: conclusion,
+	})
 }
 
 func readySnapshot(now time.Time) Snapshot {

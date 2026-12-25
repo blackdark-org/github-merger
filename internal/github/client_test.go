@@ -162,7 +162,7 @@ func TestCheckRunPagination(t *testing.T) {
 		case "/repos/acme/app/commits/abc/check-suites":
 			writeJSON(w, map[string]any{
 				"check_suites": []map[string]any{{
-					"id": 42, "status": "completed", "created_at": "2026-09-22T12:00:00Z",
+					"id": 42, "status": "completed", "conclusion": "success", "created_at": "2026-09-22T12:00:00Z",
 				}},
 			})
 		case "/repos/acme/app/commits/abc/check-runs":
@@ -208,7 +208,7 @@ func TestCheckRunPagination(t *testing.T) {
 	if snap.Runs[1].Conclusion != "" {
 		t.Fatalf("null conclusion decoded as %q", snap.Runs[1].Conclusion)
 	}
-	if len(snap.Suites) != 1 || snap.Suites[0].ID != 42 || snap.Runs[0].SuiteID != 42 {
+	if len(snap.Suites) != 1 || snap.Suites[0].ID != 42 || snap.Suites[0].Conclusion != "success" || snap.Runs[0].SuiteID != 42 {
 		t.Fatalf("suite link = suites %+v runs %+v", snap.Suites, snap.Runs)
 	}
 	wantReady := time.Date(2026, 9, 22, 11, 58, 0, 0, time.UTC)

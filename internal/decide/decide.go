@@ -1,6 +1,9 @@
 package decide
 
-import "time"
+import (
+	"strings"
+	"time"
+)
 
 type Method string
 
@@ -34,9 +37,10 @@ type CheckRun struct {
 }
 
 type CheckSuite struct {
-	ID        int64
-	Status    string
-	CreatedAt time.Time
+	ID         int64
+	Status     string
+	Conclusion string
+	CreatedAt  time.Time
 }
 
 type Snapshot struct {
@@ -72,7 +76,7 @@ func Decide(cfg Config, snap Snapshot) Decision {
 		return skip("fork")
 	case snap.HeadOwner != snap.BaseOwner || snap.HeadName != snap.BaseName:
 		return skip("fork")
-	case hasAny(snap.Labels, cfg.Block):
+	case isBlocked(snap.Labels, cfg.Block):
 		return skip("blocked-label")
 	case !hasAll(snap.Labels, cfg.Require):
 		return skip("missing-label")
@@ -84,6 +88,8 @@ func Decide(cfg Config, snap Snapshot) Decision {
 		return skip("no-suites")
 	case !suitesCompleted(snap.Suites, snap.Runs):
 		return skip("suites-pending")
+	case hasFailedEmptySuite(snap.Suites, snap.Runs):
+		return skip("suite-failed")
 	case !snap.DraftAt.IsZero() && !snap.ReadyAt.After(snap.DraftAt):
 		// Draft history without a later visible ready_for_review event: fail closed.
 		return skip("ready-unknown")
@@ -105,9 +111,12 @@ func Decide(cfg Config, snap Snapshot) Decision {
 		if run.Status != "completed" {
 			return skip("checks-pending")
 		}
-		if run.Conclusion != "success" && run.Conclusion != "skipped" {
+		if !passed(run) {
 			return skip("checks-failed")
 		}
+	}
+	if hasFailureInAnySuite(snap.ReadyAt, snap.Suites, snap.Runs) {
+		return skip("checks-failed")
 	}
 	if snap.StatusTotal > 0 && snap.StatusState != "success" {
 		return skip("status")
@@ -128,7 +137,7 @@ func Candidate(cfg Config, pr PullRequest) string {
 	switch {
 	case !hasAll(pr.Labels, cfg.Require):
 		return "missing-label"
-	case hasAny(pr.Labels, cfg.Block):
+	case isBlocked(pr.Labels, cfg.Block):
 		return "blocked-label"
 	case pr.Draft:
 		return "draft"
@@ -153,6 +162,48 @@ func suitesCompleted(suites []CheckSuite, runs []CheckRun) bool {
 		return false
 	}
 	return true
+}
+
+// A workflow that cannot start or waits for approval completes its suite without
+// a check run. A cancelled empty suite is normal: concurrency replaced it.
+func hasFailedEmptySuite(suites []CheckSuite, runs []CheckRun) bool {
+	for _, suite := range suites {
+		switch suite.Conclusion {
+		case "failure", "startup_failure", "action_required", "timed_out":
+			if !suiteHasRuns(suite.ID, runs) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// Check runs do not name their workflow, so a same-named run in another suite may
+// belong to a different workflow and must not hide a failure. Two cases are safe:
+// concurrency cancels runs it replaces, and readiness replaces draft suites.
+func hasFailureInAnySuite(readyAt time.Time, suites []CheckSuite, runs []CheckRun) bool {
+	draftSuites := make(map[int64]bool)
+	for _, suite := range suites {
+		draftSuites[suite.ID] = suite.CreatedAt.Before(readyAt)
+	}
+	bySuite := make(map[int64][]CheckRun)
+	for _, run := range runs {
+		if !draftSuites[run.SuiteID] {
+			bySuite[run.SuiteID] = append(bySuite[run.SuiteID], run)
+		}
+	}
+	for _, suiteRuns := range bySuite {
+		for _, run := range latestRuns(suiteRuns) {
+			if !passed(run) && run.Conclusion != "cancelled" {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func passed(run CheckRun) bool {
+	return run.Conclusion == "success" || run.Conclusion == "skipped"
 }
 
 func suiteHasRuns(id int64, runs []CheckRun) bool {
@@ -238,10 +289,12 @@ func hasAll(labels, want []string) bool {
 	return true
 }
 
-func hasAny(labels, want []string) bool {
-	for _, name := range want {
-		if hasLabel(labels, name) {
-			return true
+func isBlocked(labels, block []string) bool {
+	for _, name := range block {
+		for _, label := range labels {
+			if strings.EqualFold(label, name) {
+				return true
+			}
 		}
 	}
 	return false
