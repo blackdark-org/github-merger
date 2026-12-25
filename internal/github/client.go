@@ -406,10 +406,11 @@ func (c *Client) getOnce(ctx context.Context, rawURL string, dest any) (string, 
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return "", retryStatus(resp.StatusCode), newAPIError(req, resp, body)
 	}
-	if dest != nil && len(bytes.TrimSpace(body)) > 0 {
-		if err := json.Unmarshal(body, dest); err != nil {
-			return "", false, fmt.Errorf("decode %s: %w", req.URL.Path, err)
-		}
+	if len(bytes.TrimSpace(body)) == 0 {
+		return "", true, fmt.Errorf("empty response from %s", req.URL.Path)
+	}
+	if err := json.Unmarshal(body, dest); err != nil {
+		return "", false, fmt.Errorf("decode %s: %w", req.URL.Path, err)
 	}
 	return nextLink(resp.Header), false, nil
 }

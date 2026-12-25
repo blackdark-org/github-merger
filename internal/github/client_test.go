@@ -462,3 +462,98 @@ func testKey(t *testing.T) (*rsa.PrivateKey, []byte) {
 	})
 	return key, raw
 }
+
+func snapshotServer(t *testing.T, override map[string]http.HandlerFunc) *Client {
+	t.Helper()
+	_, pemBytes := testKey(t)
+	repo := map[string]any{"name": "app", "owner": map[string]string{"login": "acme"}}
+	answers := map[string]any{
+		"/repos/acme/app/pulls/1":                  map[string]any{"head": map[string]any{"sha": "abc", "repo": repo}, "base": map[string]any{"repo": repo}},
+		"/repos/acme/app/commits/abc/check-suites": map[string]any{},
+		"/repos/acme/app/commits/abc/check-runs":   map[string]any{},
+		"/repos/acme/app/issues/1/events":          []any{},
+		"/repos/acme/app/commits/abc/status":       map[string]any{"state": "pending"},
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/access_tokens") {
+			writeToken(w)
+			return
+		}
+		if h, ok := override[r.URL.Path]; ok {
+			h(w, r)
+			return
+		}
+		body, ok := answers[r.URL.Path]
+		if !ok {
+			http.NotFound(w, r)
+			return
+		}
+		writeJSON(w, body)
+	}))
+	t.Cleanup(srv.Close)
+	c := newClient(t, srv.URL, pemBytes)
+	c.retryWait = nil
+	return c
+}
+
+func twoPages(first, second any) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("page") == "2" {
+			writeJSON(w, second)
+			return
+		}
+		w.Header().Set("Link", `<http://`+r.Host+r.URL.Path+`?per_page=100&page=2>; rel="next"`)
+		writeJSON(w, first)
+	}
+}
+
+func TestSnapshotRejectsAnEmptyResponse(t *testing.T) {
+	for _, path := range []string{
+		"/repos/acme/app/pulls/1",
+		"/repos/acme/app/commits/abc/check-suites",
+		"/repos/acme/app/commits/abc/check-runs",
+		"/repos/acme/app/issues/1/events",
+		"/repos/acme/app/commits/abc/status",
+	} {
+		t.Run(path, func(t *testing.T) {
+			c := snapshotServer(t, map[string]http.HandlerFunc{path: func(http.ResponseWriter, *http.Request) {}})
+			if snap, err := c.Snapshot(t.Context(), "acme", "app", 1); err == nil {
+				t.Fatalf("snapshot = %+v, want an error", snap)
+			}
+		})
+	}
+}
+
+func TestSnapshotReadsEveryPage(t *testing.T) {
+	c := snapshotServer(t, map[string]http.HandlerFunc{
+		"/repos/acme/app/commits/abc/check-suites": twoPages(
+			map[string]any{"check_suites": []map[string]any{{"id": 1}}},
+			map[string]any{"check_suites": []map[string]any{{"id": 2}}}),
+		"/repos/acme/app/issues/1/events": twoPages(
+			[]map[string]any{{"event": "ready_for_review", "created_at": "2026-09-22T11:50:00Z"}},
+			[]map[string]any{{"event": "ready_for_review", "created_at": "2026-09-22T11:58:00Z"}}),
+	})
+	snap, err := c.Snapshot(t.Context(), "acme", "app", 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(snap.Suites) != 2 || snap.Suites[1].ID != 2 {
+		t.Errorf("suites = %+v", snap.Suites)
+	}
+	if want := time.Date(2026, 9, 22, 11, 58, 0, 0, time.UTC); !snap.ReadyAt.Equal(want) {
+		t.Errorf("ReadyAt = %s, want %s", snap.ReadyAt, want)
+	}
+}
+
+func TestOpenPRsReadsEveryPage(t *testing.T) {
+	c := snapshotServer(t, map[string]http.HandlerFunc{
+		"/repos/acme/app/pulls": twoPages([]map[string]any{{"number": 1}}, []map[string]any{{"number": 2}}),
+	})
+	prs, err := c.OpenPRs(t.Context(), "acme", "app")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(prs) != 2 || prs[1].Number != 2 {
+		t.Fatalf("prs = %+v", prs)
+	}
+}
