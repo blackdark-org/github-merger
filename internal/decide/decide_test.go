@@ -428,6 +428,15 @@ func TestDecide(t *testing.T) {
 			reason: "suite-failed",
 		},
 		{
+			name: "draft suite that failed to start still blocks after ready",
+			mutate: func(_ *Config, snap *Snapshot) {
+				snap.ReadyAt = now.Add(-5 * time.Minute)
+				snap.Suites[0].CreatedAt = now.Add(-4 * time.Minute)
+				snap.Suites = append(snap.Suites, CheckSuite{ID: 9, Status: "completed", Conclusion: "startup_failure", CreatedAt: now.Add(-10 * time.Minute)})
+			},
+			reason: "suite-failed",
+		},
+		{
 			name: "suite that failed without runs",
 			mutate: func(_ *Config, snap *Snapshot) {
 				snap.Suites = append(snap.Suites, CheckSuite{ID: 9, Status: "completed", Conclusion: "failure", CreatedAt: now.Add(-2 * time.Minute)})
