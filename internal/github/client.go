@@ -222,9 +222,10 @@ func (c *Client) checkSuites(ctx context.Context, owner, repo, sha string) ([]de
 	for next != "" {
 		var page struct {
 			CheckSuites []struct {
-				ID        int64     `json:"id"`
-				Status    string    `json:"status"`
-				CreatedAt time.Time `json:"created_at"`
+				ID         int64     `json:"id"`
+				Status     string    `json:"status"`
+				Conclusion string    `json:"conclusion"`
+				CreatedAt  time.Time `json:"created_at"`
 			} `json:"check_suites"`
 		}
 		var err error
@@ -233,7 +234,12 @@ func (c *Client) checkSuites(ctx context.Context, owner, repo, sha string) ([]de
 			return nil, err
 		}
 		for _, suite := range page.CheckSuites {
-			suites = append(suites, decide.CheckSuite{ID: suite.ID, Status: suite.Status, CreatedAt: suite.CreatedAt})
+			suites = append(suites, decide.CheckSuite{
+				ID:         suite.ID,
+				Status:     suite.Status,
+				Conclusion: suite.Conclusion,
+				CreatedAt:  suite.CreatedAt,
+			})
 		}
 	}
 	return suites, nil
