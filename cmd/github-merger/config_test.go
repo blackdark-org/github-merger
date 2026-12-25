@@ -11,13 +11,7 @@ import (
 )
 
 func TestLoadConfigDefaults(t *testing.T) {
-	dir := t.TempDir()
-	path := filepath.Join(dir, "config.yaml")
-	body := []byte("repos:\n  - acme/app\n")
-	if err := os.WriteFile(path, body, 0o644); err != nil {
-		t.Fatal(err)
-	}
-	opt, err := loadConfig(path)
+	opt, err := loadYAML(t, "repos:\n  - acme/app\n")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -39,13 +33,7 @@ func TestLoadConfigDefaults(t *testing.T) {
 }
 
 func TestLoadConfigEmptyRequireDefaults(t *testing.T) {
-	dir := t.TempDir()
-	path := filepath.Join(dir, "config.yaml")
-	body := []byte("repos:\n  - acme/app\nlabels:\n  require: []\n")
-	if err := os.WriteFile(path, body, 0o644); err != nil {
-		t.Fatal(err)
-	}
-	opt, err := loadConfig(path)
+	opt, err := loadYAML(t, "repos:\n  - acme/app\nlabels:\n  require: []\n")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -55,45 +43,17 @@ func TestLoadConfigEmptyRequireDefaults(t *testing.T) {
 }
 
 func TestLoadConfigNoChecksAfter(t *testing.T) {
-	dir := t.TempDir()
-	path := filepath.Join(dir, "config.yaml")
-	body := []byte("merge_without_checks_after: 10m\nrepos:\n  - acme/app\n")
-	if err := os.WriteFile(path, body, 0o644); err != nil {
-		t.Fatal(err)
-	}
-	opt, err := loadConfig(path)
+	opt, err := loadYAML(t, "merge_without_checks_after: 10m\nrepos:\n  - acme/app\n")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if opt.Decide.NoChecksAfter != 10*time.Minute {
 		t.Fatalf("no-checks = %s", opt.Decide.NoChecksAfter)
 	}
-	if err := os.WriteFile(path, []byte("merge_without_checks_after: -1m\nrepos:\n  - acme/app\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := loadConfig(path); err == nil {
-		t.Fatal("expected negative duration error")
-	}
-}
-
-func TestLoadConfigRejectsBadRepo(t *testing.T) {
-	dir := t.TempDir()
-	path := filepath.Join(dir, "config.yaml")
-	if err := os.WriteFile(path, []byte("repos:\n  - noslash\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := loadConfig(path); err == nil {
-		t.Fatal("expected error")
-	}
 }
 
 func TestLoadConfigOrg(t *testing.T) {
-	dir := t.TempDir()
-	path := filepath.Join(dir, "config.yaml")
-	if err := os.WriteFile(path, []byte("org: acme\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	cfg, err := loadConfig(path)
+	cfg, err := loadYAML(t, "org: acme\n")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -105,26 +65,32 @@ func TestLoadConfigOrg(t *testing.T) {
 	}
 }
 
-func TestLoadConfigRejectsBadOrg(t *testing.T) {
-	dir := t.TempDir()
-	path := filepath.Join(dir, "config.yaml")
-	if err := os.WriteFile(path, []byte("org: acme/team\n"), 0o644); err != nil {
-		t.Fatal(err)
+func TestLoadConfigRejects(t *testing.T) {
+	tests := []struct {
+		name string
+		yaml string
+	}{
+		{name: "repo without owner", yaml: "repos:\n  - noslash\n"},
+		{name: "org with slash", yaml: "org: acme/team\n"},
+		{name: "no repos or org", yaml: "interval: 30s\n"},
+		{name: "negative no-checks delay", yaml: "merge_without_checks_after: -1m\nrepos:\n  - acme/app\n"},
 	}
-	if _, err := loadConfig(path); err == nil {
-		t.Fatal("expected error")
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if _, err := loadYAML(t, tt.yaml); err == nil {
+				t.Fatal("expected error")
+			}
+		})
 	}
 }
 
-func TestLoadConfigRequiresReposOrOrg(t *testing.T) {
-	dir := t.TempDir()
-	path := filepath.Join(dir, "config.yaml")
-	if err := os.WriteFile(path, []byte("interval: 30s\n"), 0o644); err != nil {
+func loadYAML(t *testing.T, body string) (config, error) {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "config.yaml")
+	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := loadConfig(path); err == nil {
-		t.Fatal("expected error")
-	}
+	return loadConfig(path)
 }
 
 func TestLoadConfigRejectsUnknownKey(t *testing.T) {

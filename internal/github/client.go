@@ -201,19 +201,8 @@ func (c *Client) Merge(ctx context.Context, owner, repo string, number int, meth
 		return err
 	}
 	req.Header.Set("Content-Type", "application/json")
-	resp, err := c.do(ctx, req)
-	if err != nil {
-		return err
-	}
-	defer resp.Body.Close()
-	respBody, err := io.ReadAll(io.LimitReader(resp.Body, 4096))
-	if err != nil {
-		return err
-	}
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return newAPIError(req, resp, respBody)
-	}
-	return nil
+	_, _, err = c.do(ctx, req, 4096)
+	return err
 }
 
 func (c *Client) checkSuites(ctx context.Context, owner, repo, sha string) ([]decide.CheckSuite, error) {
@@ -346,12 +335,11 @@ func (p pullPayload) toSnapshot() decide.Snapshot {
 }
 
 type runPayload struct {
-	ID          int64      `json:"id"`
-	Name        string     `json:"name"`
-	Status      string     `json:"status"`
-	Conclusion  *string    `json:"conclusion"`
-	CompletedAt *time.Time `json:"completed_at"`
-	CheckSuite  struct {
+	ID         int64   `json:"id"`
+	Name       string  `json:"name"`
+	Status     string  `json:"status"`
+	Conclusion *string `json:"conclusion"`
+	CheckSuite struct {
 		ID int64 `json:"id"`
 	} `json:"check_suite"`
 }
@@ -360,9 +348,6 @@ func (r runPayload) toRun() decide.CheckRun {
 	run := decide.CheckRun{ID: r.ID, SuiteID: r.CheckSuite.ID, Name: r.Name, Status: r.Status}
 	if r.Conclusion != nil {
 		run.Conclusion = *r.Conclusion
-	}
-	if r.CompletedAt != nil {
-		run.CompletedAt = *r.CompletedAt
 	}
 	return run
 }
@@ -396,7 +381,7 @@ func (c *Client) getOnce(ctx context.Context, rawURL string, dest any) (string, 
 	if err != nil {
 		return "", false, err
 	}
-	resp, err := c.do(ctx, req)
+	body, header, err := c.do(ctx, req, 8<<20)
 	if err != nil {
 		var api *APIError
 		if errors.As(err, &api) {
@@ -404,37 +389,45 @@ func (c *Client) getOnce(ctx context.Context, rawURL string, dest any) (string, 
 		}
 		return "", true, err
 	}
-	defer resp.Body.Close()
-	body, err := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
-	if err != nil {
-		return "", true, err
-	}
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return "", retryStatus(resp.StatusCode), newAPIError(req, resp, body)
-	}
 	if len(bytes.TrimSpace(body)) == 0 {
 		return "", true, fmt.Errorf("empty response from %s", req.URL.Path)
 	}
 	if err := json.Unmarshal(body, dest); err != nil {
 		return "", false, fmt.Errorf("decode %s: %w", req.URL.Path, err)
 	}
-	return nextLink(resp.Header), false, nil
+	return nextLink(header), false, nil
 }
 
 func retryStatus(status int) bool {
 	return status == http.StatusTooManyRequests || status >= 500
 }
 
-func (c *Client) do(ctx context.Context, req *http.Request) (*http.Response, error) {
+func (c *Client) do(ctx context.Context, req *http.Request, maxBody int64) ([]byte, http.Header, error) {
 	tok, err := c.installationToken(ctx)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	req.Header.Set("Authorization", "Bearer "+tok)
+	return c.send(req, tok, maxBody)
+}
+
+func (c *Client) send(req *http.Request, bearer string, maxBody int64) ([]byte, http.Header, error) {
+	req.Header.Set("Authorization", "Bearer "+bearer)
 	req.Header.Set("Accept", "application/vnd.github+json")
 	req.Header.Set("X-GitHub-Api-Version", apiVersion)
 	req.Header.Set("User-Agent", "github-merger")
-	return c.http.Do(req)
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer resp.Body.Close()
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxBody))
+	if err != nil {
+		return nil, nil, err
+	}
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return nil, nil, newAPIError(req, resp, body)
+	}
+	return body, resp.Header, nil
 }
 
 func (c *Client) installationToken(ctx context.Context) (string, error) {
@@ -452,21 +445,9 @@ func (c *Client) installationToken(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	req.Header.Set("Authorization", "Bearer "+signed)
-	req.Header.Set("Accept", "application/vnd.github+json")
-	req.Header.Set("X-GitHub-Api-Version", apiVersion)
-	req.Header.Set("User-Agent", "github-merger")
-	resp, err := c.http.Do(req)
+	body, _, err := c.send(req, signed, 4096)
 	if err != nil {
 		return "", err
-	}
-	defer resp.Body.Close()
-	body, err := io.ReadAll(io.LimitReader(resp.Body, 4096))
-	if err != nil {
-		return "", err
-	}
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return "", newAPIError(req, resp, body)
 	}
 	var out struct {
 		Token     string    `json:"token"`

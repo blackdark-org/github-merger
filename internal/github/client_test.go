@@ -50,10 +50,7 @@ func TestInstallationToken(t *testing.T) {
 			if until <= 0 || until > 10*time.Minute {
 				t.Errorf("exp in %s, want under 10m", until)
 			}
-			writeJSON(w, map[string]string{
-				"token":      "install-token",
-				"expires_at": time.Now().Add(time.Hour).Format(time.RFC3339),
-			})
+			writeToken(w)
 		case r.URL.Path == "/installation/repositories":
 			if r.Header.Get("Authorization") != "Bearer install-token" {
 				t.Errorf("repo auth %q", r.Header.Get("Authorization"))
@@ -96,12 +93,7 @@ func TestInstallationToken(t *testing.T) {
 }
 
 func TestInstallationReposPaginates(t *testing.T) {
-	_, pemBytes := testKey(t)
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if strings.HasSuffix(r.URL.Path, "/access_tokens") {
-			writeToken(w)
-			return
-		}
+	c := newClient(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/installation/repositories" {
 			http.NotFound(w, r)
 			return
@@ -116,10 +108,8 @@ func TestInstallationReposPaginates(t *testing.T) {
 		writeJSON(w, map[string]any{
 			"repositories": []map[string]any{{"full_name": "acme/one"}},
 		})
-	}))
-	t.Cleanup(srv.Close)
+	})
 
-	c := newClient(t, srv.URL, pemBytes)
 	repos, err := c.InstallationRepos(t.Context())
 	if err != nil {
 		t.Fatal(err)
@@ -130,12 +120,7 @@ func TestInstallationReposPaginates(t *testing.T) {
 }
 
 func TestCheckRunPagination(t *testing.T) {
-	_, pemBytes := testKey(t)
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if strings.HasSuffix(r.URL.Path, "/access_tokens") {
-			writeToken(w)
-			return
-		}
+	c := newClient(t, func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/repos/acme/app/pulls/1":
 			writeJSON(w, map[string]any{
@@ -194,10 +179,8 @@ func TestCheckRunPagination(t *testing.T) {
 		default:
 			http.NotFound(w, r)
 		}
-	}))
-	t.Cleanup(srv.Close)
+	})
 
-	c := newClient(t, srv.URL, pemBytes)
 	snap, err := c.Snapshot(t.Context(), "acme", "app", 1)
 	if err != nil {
 		t.Fatal(err)
@@ -221,12 +204,7 @@ func TestCheckRunPagination(t *testing.T) {
 }
 
 func TestSnapshotNullHeadRepo(t *testing.T) {
-	_, pemBytes := testKey(t)
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if strings.HasSuffix(r.URL.Path, "/access_tokens") {
-			writeToken(w)
-			return
-		}
+	c := newClient(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/repos/acme/app/pulls/4" {
 			t.Errorf("unexpected %s", r.URL.Path)
 			http.NotFound(w, r)
@@ -239,10 +217,8 @@ func TestSnapshotNullHeadRepo(t *testing.T) {
 			"mergeable":       nil,
 			"mergeable_state": "unknown",
 		})
-	}))
-	t.Cleanup(srv.Close)
+	})
 
-	c := newClient(t, srv.URL, pemBytes)
 	snap, err := c.Snapshot(t.Context(), "acme", "app", 4)
 	if err != nil {
 		t.Fatal(err)
@@ -253,16 +229,11 @@ func TestSnapshotNullHeadRepo(t *testing.T) {
 }
 
 func TestMergeBody(t *testing.T) {
-	_, pemBytes := testKey(t)
 	var got struct {
 		MergeMethod string `json:"merge_method"`
 		SHA         string `json:"sha"`
 	}
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if strings.HasSuffix(r.URL.Path, "/access_tokens") {
-			writeToken(w)
-			return
-		}
+	c := newClient(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPut || r.URL.Path != "/repos/acme/app/pulls/8/merge" {
 			http.NotFound(w, r)
 			return
@@ -274,10 +245,8 @@ func TestMergeBody(t *testing.T) {
 			t.Errorf("decode body: %v", err)
 		}
 		writeJSON(w, map[string]any{"merged": true})
-	}))
-	t.Cleanup(srv.Close)
+	})
 
-	c := newClient(t, srv.URL, pemBytes)
 	if err := c.Merge(t.Context(), "acme", "app", 8, decide.MethodSquash, "deadbeef"); err != nil {
 		t.Fatal(err)
 	}
@@ -286,13 +255,10 @@ func TestMergeBody(t *testing.T) {
 	}
 }
 
-func TestMergeErrors(t *testing.T) {
-	_, pemBytes := testKey(t)
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if strings.HasSuffix(r.URL.Path, "/access_tokens") {
-			writeToken(w)
-			return
-		}
+func TestMergeErrorsAreNotRetried(t *testing.T) {
+	hits := map[string]int{}
+	c := newClient(t, func(w http.ResponseWriter, r *http.Request) {
+		hits[r.URL.Path]++
 		switch r.URL.Path {
 		case "/repos/acme/app/pulls/1/merge":
 			http.Error(w, `{"message":"head sha mismatch"}`, http.StatusConflict)
@@ -301,29 +267,22 @@ func TestMergeErrors(t *testing.T) {
 		default:
 			http.NotFound(w, r)
 		}
-	}))
-	t.Cleanup(srv.Close)
+	})
 
-	c := newClient(t, srv.URL, pemBytes)
 	err := c.Merge(t.Context(), "acme", "app", 1, decide.MethodMerge, "abc")
 	var api *APIError
-	if !errors.As(err, &api) || api.Status != http.StatusConflict {
-		t.Fatalf("409 error = %v", err)
+	if !errors.As(err, &api) || api.Status != http.StatusConflict || hits["/repos/acme/app/pulls/1/merge"] != 1 {
+		t.Fatalf("409: err %v hits %d", err, hits["/repos/acme/app/pulls/1/merge"])
 	}
 	err = c.Merge(t.Context(), "acme", "app", 2, decide.MethodMerge, "abc")
 	api = nil
-	if !errors.As(err, &api) || api.Status != http.StatusInternalServerError {
-		t.Fatalf("500 error = %v", err)
+	if !errors.As(err, &api) || api.Status != http.StatusInternalServerError || hits["/repos/acme/app/pulls/2/merge"] != 1 {
+		t.Fatalf("500: err %v hits %d", err, hits["/repos/acme/app/pulls/2/merge"])
 	}
 }
 
 func TestOpenPRs(t *testing.T) {
-	_, pemBytes := testKey(t)
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if strings.HasSuffix(r.URL.Path, "/access_tokens") {
-			writeToken(w)
-			return
-		}
+	c := newClient(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/repos/acme/app/pulls" || r.URL.Query().Get("state") != "open" {
 			t.Errorf("unexpected %s?%s", r.URL.Path, r.URL.RawQuery)
 		}
@@ -331,10 +290,8 @@ func TestOpenPRs(t *testing.T) {
 			{"number": 1, "draft": false, "labels": []map[string]string{{"name": "automerge"}}},
 			{"number": 2, "draft": true, "labels": []map[string]string{}},
 		})
-	}))
-	t.Cleanup(srv.Close)
+	})
 
-	c := newClient(t, srv.URL, pemBytes)
 	prs, err := c.OpenPRs(t.Context(), "acme", "app")
 	if err != nil {
 		t.Fatal(err)
@@ -348,13 +305,8 @@ func TestOpenPRs(t *testing.T) {
 }
 
 func TestGetRetries(t *testing.T) {
-	_, pemBytes := testKey(t)
 	hits := map[string]int{}
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if strings.HasSuffix(r.URL.Path, "/access_tokens") {
-			writeToken(w)
-			return
-		}
+	c := newClient(t, func(w http.ResponseWriter, r *http.Request) {
 		hits[r.URL.Path]++
 		w.Header().Set("X-GitHub-Request-Id", "ABCD:1234")
 		switch r.URL.Path {
@@ -377,10 +329,7 @@ func TestGetRetries(t *testing.T) {
 		default:
 			http.NotFound(w, r)
 		}
-	}))
-	t.Cleanup(srv.Close)
-
-	c := newClient(t, srv.URL, pemBytes)
+	})
 
 	snap, err := c.Snapshot(t.Context(), "acme", "app", 1)
 	if err != nil || !snap.Draft || hits["/repos/acme/app/pulls/1"] != 3 {
@@ -407,28 +356,18 @@ func TestGetRetries(t *testing.T) {
 	}
 }
 
-func TestMergeDoesNotRetry(t *testing.T) {
-	_, pemBytes := testKey(t)
-	var hits int
+func newClient(t *testing.T, handler http.HandlerFunc) *Client {
+	t.Helper()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasSuffix(r.URL.Path, "/access_tokens") {
 			writeToken(w)
 			return
 		}
-		hits++
-		http.Error(w, "Unexpected error", http.StatusInternalServerError)
+		handler(w, r)
 	}))
 	t.Cleanup(srv.Close)
-
-	c := newClient(t, srv.URL, pemBytes)
-	if err := c.Merge(t.Context(), "acme", "app", 1, decide.MethodMerge, "abc"); err == nil || hits != 1 {
-		t.Fatalf("merge err %v hits %d", err, hits)
-	}
-}
-
-func newClient(t *testing.T, base string, pemBytes []byte) *Client {
-	t.Helper()
-	c, err := New(base, "99", "7", pemBytes)
+	_, pemBytes := testKey(t)
+	c, err := New(srv.URL, "99", "7", pemBytes)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -465,7 +404,6 @@ func testKey(t *testing.T) (*rsa.PrivateKey, []byte) {
 
 func snapshotServer(t *testing.T, override map[string]http.HandlerFunc) *Client {
 	t.Helper()
-	_, pemBytes := testKey(t)
 	repo := map[string]any{"name": "app", "owner": map[string]string{"login": "acme"}}
 	answers := map[string]any{
 		"/repos/acme/app/pulls/1":                  map[string]any{"head": map[string]any{"sha": "abc", "repo": repo}, "base": map[string]any{"repo": repo}},
@@ -474,7 +412,7 @@ func snapshotServer(t *testing.T, override map[string]http.HandlerFunc) *Client 
 		"/repos/acme/app/issues/1/events":          []any{},
 		"/repos/acme/app/commits/abc/status":       map[string]any{"state": "pending"},
 	}
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	c := newClient(t, func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasSuffix(r.URL.Path, "/access_tokens") {
 			writeToken(w)
 			return
@@ -489,9 +427,7 @@ func snapshotServer(t *testing.T, override map[string]http.HandlerFunc) *Client 
 			return
 		}
 		writeJSON(w, body)
-	}))
-	t.Cleanup(srv.Close)
-	c := newClient(t, srv.URL, pemBytes)
+	})
 	c.retryWait = []time.Duration{time.Millisecond}
 	return c
 }

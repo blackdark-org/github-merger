@@ -61,12 +61,6 @@ func TestDecide(t *testing.T) {
 			reason: "ready",
 		},
 		{
-			name:   "no squash label",
-			merge:  true,
-			method: MethodMerge,
-			reason: "ready",
-		},
-		{
 			name: "mergeable false",
 			mutate: func(_ *Config, snap *Snapshot) {
 				f := false
@@ -348,8 +342,8 @@ func TestDecide(t *testing.T) {
 			name: "cancelled run loses to higher id success",
 			mutate: func(_ *Config, snap *Snapshot) {
 				snap.Runs = []CheckRun{
-					{ID: 1, Name: "lint", Status: "completed", Conclusion: "cancelled", CompletedAt: now},
-					{ID: 2, Name: "lint", Status: "completed", Conclusion: "success", CompletedAt: now.Add(-time.Minute)},
+					{ID: 1, Name: "lint", Status: "completed", Conclusion: "cancelled"},
+					{ID: 2, Name: "lint", Status: "completed", Conclusion: "success"},
 				}
 			},
 			merge:  true,
@@ -361,12 +355,6 @@ func TestDecide(t *testing.T) {
 			mutate: func(_ *Config, snap *Snapshot) {
 				snap.Runs[0].Conclusion = "skipped"
 			},
-			merge:  true,
-			method: MethodMerge,
-			reason: "ready",
-		},
-		{
-			name:   "combined status absent",
 			merge:  true,
 			method: MethodMerge,
 			reason: "ready",
@@ -556,12 +544,11 @@ func readySnapshot(now time.Time) Snapshot {
 			CreatedAt: now.Add(-2 * time.Minute),
 		}},
 		Runs: []CheckRun{{
-			ID:          2,
-			SuiteID:     1,
-			Name:        "lint",
-			Status:      "completed",
-			Conclusion:  "success",
-			CompletedAt: now.Add(-time.Minute),
+			ID:         2,
+			SuiteID:    1,
+			Name:       "lint",
+			Status:     "completed",
+			Conclusion: "success",
 		}},
 		StatusTotal: 0,
 		StatusState: "pending",

@@ -20,7 +20,7 @@ func TestTick(t *testing.T) {
 	old := now.Add(-2 * time.Minute).Format(time.RFC3339)
 	var merges []mergeCall
 
-	_, pemBytes := githubTestKey(t)
+	pemBytes := githubTestKey(t)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasSuffix(r.URL.Path, "/access_tokens") {
 			writeJSON(w, map[string]string{

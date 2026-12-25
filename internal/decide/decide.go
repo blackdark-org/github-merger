@@ -1,6 +1,7 @@
 package decide
 
 import (
+	"slices"
 	"strings"
 	"time"
 )
@@ -28,12 +29,11 @@ type PullRequest struct {
 }
 
 type CheckRun struct {
-	ID          int64
-	SuiteID     int64
-	Name        string
-	Status      string
-	Conclusion  string
-	CompletedAt time.Time
+	ID         int64
+	SuiteID    int64
+	Name       string
+	Status     string
+	Conclusion string
 }
 
 type CheckSuite struct {
@@ -126,7 +126,7 @@ func Decide(cfg Config, snap Snapshot) Decision {
 	if method == "" {
 		method = MethodMerge
 	}
-	if cfg.SquashLabel != "" && hasLabel(snap.Labels, cfg.SquashLabel) {
+	if cfg.SquashLabel != "" && slices.Contains(snap.Labels, cfg.SquashLabel) {
 		method = MethodSquash
 	}
 	return Decision{Merge: true, Method: method, Reason: reason}
@@ -207,12 +207,7 @@ func passed(run CheckRun) bool {
 }
 
 func suiteHasRuns(id int64, runs []CheckRun) bool {
-	for _, run := range runs {
-		if run.SuiteID == id {
-			return true
-		}
-	}
-	return false
+	return slices.ContainsFunc(runs, func(run CheckRun) bool { return run.SuiteID == id })
 }
 
 func currentSuites(readyAt time.Time, suites []CheckSuite, runs []CheckRun) bool {
@@ -228,13 +223,9 @@ func currentSuites(readyAt time.Time, suites []CheckSuite, runs []CheckRun) bool
 	// Every selected check must belong to a suite created after readiness.
 	// An unrelated new check must not make older draft-run checks current.
 	for _, run := range kept {
-		current := false
-		for _, suite := range suites {
-			if suite.ID == run.SuiteID && !suite.CreatedAt.IsZero() && !suite.CreatedAt.Before(readyAt) {
-				current = true
-				break
-			}
-		}
+		current := slices.ContainsFunc(suites, func(suite CheckSuite) bool {
+			return suite.ID == run.SuiteID && !suite.CreatedAt.IsZero() && !suite.CreatedAt.Before(readyAt)
+		})
 		if !current {
 			return false
 		}
@@ -282,7 +273,7 @@ func latestRuns(runs []CheckRun) []CheckRun {
 
 func hasAll(labels, want []string) bool {
 	for _, name := range want {
-		if !hasLabel(labels, name) {
+		if !slices.Contains(labels, name) {
 			return false
 		}
 	}
@@ -295,15 +286,6 @@ func isBlocked(labels, block []string) bool {
 			if strings.EqualFold(label, name) {
 				return true
 			}
-		}
-	}
-	return false
-}
-
-func hasLabel(labels []string, name string) bool {
-	for _, label := range labels {
-		if label == name {
-			return true
 		}
 	}
 	return false
