@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"fmt"
 	"os"
 	"strings"
@@ -41,7 +42,9 @@ func loadConfig(path string) (config, error) {
 		return config{}, err
 	}
 	var file fileConfig
-	if err := yaml.Unmarshal(raw, &file); err != nil {
+	decoder := yaml.NewDecoder(bytes.NewReader(raw))
+	decoder.KnownFields(true)
+	if err := decoder.Decode(&file); err != nil {
 		return config{}, fmt.Errorf("parse config: %w", err)
 	}
 	interval, err := parseDuration(file.Interval, time.Minute)

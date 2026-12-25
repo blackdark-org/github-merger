@@ -211,9 +211,10 @@ func (c *Client) checkSuites(ctx context.Context, owner, repo, sha string) ([]de
 	for next != "" {
 		var page struct {
 			CheckSuites []struct {
-				ID        int64     `json:"id"`
-				Status    string    `json:"status"`
-				CreatedAt time.Time `json:"created_at"`
+				ID         int64     `json:"id"`
+				Status     string    `json:"status"`
+				Conclusion string    `json:"conclusion"`
+				CreatedAt  time.Time `json:"created_at"`
 			} `json:"check_suites"`
 		}
 		var err error
@@ -222,7 +223,12 @@ func (c *Client) checkSuites(ctx context.Context, owner, repo, sha string) ([]de
 			return nil, err
 		}
 		for _, suite := range page.CheckSuites {
-			suites = append(suites, decide.CheckSuite{ID: suite.ID, Status: suite.Status, CreatedAt: suite.CreatedAt})
+			suites = append(suites, decide.CheckSuite{
+				ID:         suite.ID,
+				Status:     suite.Status,
+				Conclusion: suite.Conclusion,
+				CreatedAt:  suite.CreatedAt,
+			})
 		}
 	}
 	return suites, nil
@@ -383,10 +389,11 @@ func (c *Client) getOnce(ctx context.Context, rawURL string, dest any) (string, 
 		}
 		return "", true, err
 	}
-	if dest != nil && len(bytes.TrimSpace(body)) > 0 {
-		if err := json.Unmarshal(body, dest); err != nil {
-			return "", false, fmt.Errorf("decode %s: %w", req.URL.Path, err)
-		}
+	if len(bytes.TrimSpace(body)) == 0 {
+		return "", true, fmt.Errorf("empty response from %s", req.URL.Path)
+	}
+	if err := json.Unmarshal(body, dest); err != nil {
+		return "", false, fmt.Errorf("decode %s: %w", req.URL.Path, err)
 	}
 	return nextLink(header), false, nil
 }
